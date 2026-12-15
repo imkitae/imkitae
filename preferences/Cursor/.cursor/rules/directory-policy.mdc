@@ -1,12 +1,14 @@
 ---
-description:
+description: Standard src/ and tests/ directory layout and scoped-change policy
 globs:
-alwaysApply: true
+alwaysApply: false
 ---
-## Scope Restriction
-Only access lambda/slack_agent. All other directories or files must be ignored — no reads, writes, or references.
+# Directory & Scope Policy
 
-## Directory Structure Policy
-- All Lambda application code must reside in the `src/` directory.
-- All tests are placed under the `tests/` directory, mirroring the code structure.
+## Scope Discipline
+- Keep edits scoped to the target service, package, or module requested by the user.
+- Avoid reading or modifying unrelated directories unless required to resolve a dependency.
 
+## Directory Structure
+- Place application source code under `src/`.
+- Place tests under `tests/`, mirroring the `src/` module structure.

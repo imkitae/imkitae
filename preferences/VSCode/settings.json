@@ -1,60 +1,41 @@
 {
-    "calva.customREPLCommandSnippets": [
-      {
-        "name": "go",
-        "repl": "clj",
-        "snippet": "(user/go)"
-      },
-      {
-        "name": "reset",
-        "repl": "clj",
-        "snippet": "(user/reset)"
-      }
-    ],
-    "editor.accessibilitySupport": "off",
-    "editor.fontFamily": "Fira Code Retina, Menlo, Monaco, 'Courier New', monospace",
-    "editor.fontSize": 13,
-    "editor.formatOnSave": true,
-    "editor.tabSize": 2,
-    "editor.renderWhitespace": "selection",
-    "explorer.compactFolders": false,
-    "files.insertFinalNewline": true,
-    "files.trimTrailingWhitespace": true,
-    "terminal.external.osxExec": "iTerm.app",
-    "terminal.integrated.cursorStyle": "line",
-    "terminal.integrated.fontFamily": "Fira Code",
-    "terminal.integrated.lineHeight": 1.3,
-    "window.title": "${rootName}${separator}${activeEditorShort}",
-    "workbench.colorCustomizations": {
-      "editorWhitespace.foreground": "#fbff00"
-    },
-    "workbench.startupEditor": "none",
-    "workbench.tree.indent": 16,
-    "terminal.integrated.env.osx": {
-      "FIG_NEW_SESSION": "1"
-    },
-    "debug.javascript.autoAttachFilter": "onlyWithFlag",
-    "terminal.integrated.defaultProfile.osx": "zsh",
-    "calva.fmt.configPath": ".cljfmt.edn",
-    "files.associations": {
-      "*.js": "javascript"
-    },
-    "files.exclude": {
-      "**/.git": true,
-      "**/.svn": true,
-      "**/.hg": true,
-      "**/CVS": true,
-      "**/.DS_Store": true,
-      "**/Thumbs.db": true,
-      "**/var/folders": true
-    },
-    "[python]": {
-      "diffEditor.ignoreTrimWhitespace": false,
-      "editor.formatOnType": true,
-      "editor.wordBasedSuggestions": "off"
-    },
-    "vs-kubernetes": {
-      "vs-kubernetes.minikube-show-information-expiration": "2025-03-09T09:47:36.390Z"
-    },
-    "git.autorefresh": true
+  "editor.accessibilitySupport": "off",
+  "editor.fontFamily": "Fira Code Retina, Menlo, Monaco, 'Courier New', monospace",
+  "editor.fontSize": 13,
+  "editor.formatOnSave": true,
+  "editor.renderWhitespace": "selection",
+  "editor.tabSize": 2,
+  "explorer.compactFolders": false,
+  "files.associations": {
+    "*.js": "javascript"
+  },
+  "files.exclude": {
+    "**/.git": true,
+    "**/.svn": true,
+    "**/.hg": true,
+    "**/CVS": true,
+    "**/.DS_Store": true,
+    "**/Thumbs.db": true,
+    "**/var/folders": true
+  },
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "git.autorefresh": true,
+  "debug.javascript.autoAttachFilter": "onlyWithFlag",
+  "terminal.external.osxExec": "iTerm.app",
+  "terminal.integrated.cursorStyle": "line",
+  "terminal.integrated.defaultProfile.osx": "zsh",
+  "terminal.integrated.fontFamily": "Fira Code",
+  "terminal.integrated.lineHeight": 1.3,
+  "window.title": "${rootName}${separator}${activeEditorShort}",
+  "workbench.colorCustomizations": {
+    "editorWhitespace.foreground": "#fbff00"
+  },
+  "workbench.startupEditor": "none",
+  "workbench.tree.indent": 16,
+  "[python]": {
+    "diffEditor.ignoreTrimWhitespace": false,
+    "editor.formatOnType": true,
+    "editor.wordBasedSuggestions": "off"
   }
+}
