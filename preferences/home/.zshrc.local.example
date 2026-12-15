@@ -1,0 +1,10 @@
+# Machine-specific and secret environment variables.
+# Copy to ~/.zshrc.local and fill in values (never commit real secrets).
+
+# API Keys & Tokens
+# export OPENAI_API_KEY="<YOUR_OPENAI_API_KEY>"
+# export CR_PAT="<YOUR_GITHUB_CR_PAT>"
+
+# Work / Machine-specific AWS Config
+# export AWS_CONFIG_FILE="$HOME/path/to/.aws/config"
+# export AWS_SDK_LOAD_CONFIG=1
