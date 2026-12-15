@@ -206,9 +206,10 @@ func startCommand(cmdStr, cwd string, waitMs int) (bool, string) {
 	wrapScript := fmt.Sprintf(`#!/bin/zsh
 export PATH="$HOME/bin:$HOME/.local/bin:$HOME/go/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 if [ -d "$HOME/.nvm/versions/node" ]; then
-  _nvm_def=$(cat "$HOME/.nvm/alias/default" 2>/dev/null || true)
-  _nvm_bin=$(ls -d "$HOME/.nvm/versions/node/v${_nvm_def#v}"*/bin "$HOME/.nvm/versions/node/"*/bin 2>/dev/null | tail -n 1)
-  [ -n "$_nvm_bin" ] && export PATH="$_nvm_bin:$PATH"
+  _nvm_def=""
+  [ -f "$HOME/.nvm/alias/default" ] && _nvm_def=$(<"$HOME/.nvm/alias/default")
+  _nvm_bins=("$HOME/.nvm/versions/node/"*/bin(Nn) "$HOME/.nvm/versions/node/v${_nvm_def#v}"*/bin(Nn))
+  (( ${#_nvm_bins} )) && export PATH="${_nvm_bins[-1]}:$PATH"
 fi
 [ -f "$HOME/.zshrc.local" ] && source "$HOME/.zshrc.local"
 export GIT_TERMINAL_PROMPT=0
