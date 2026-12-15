@@ -101,7 +101,7 @@ backup_and_copy "preferences/VSCode/settings.json" "$HOME/Library/Application Su
 
 ## Step 4. Go Dev Environment & Gemini MCP (`host-sh`)
 
-Go 개발 도구 설치 및 Gemini 샌드박스 외부에서 호스트 `zsh` 명령을 실행하기 위한 stdio MCP 서버(`host-sh` v2.0, `tmux -L host-sh` 기반 5초 핑퐁 프로토콜)를 `~/.local/bin/host-sh`로 빌드합니다. (`tmux`는 Step 1의 `Brewfile`로 설치되며, 상세 배경 및 등록 방법은 [`preferences/home/.local/src/host-sh/README.md`](home/.local/src/host-sh/README.md)를 참고하세요.)
+Go 개발 도구 설치 및 Gemini 샌드박스 외부에서 호스트 `zsh` 명령을 실행하기 위한 stdio MCP 서버(`host-sh` v2.1, `tmux -L host-sh` 기반 5초 핑퐁 프로토콜 + `sh`/`sh_destructive` 도구 분리)를 `~/.local/bin/host-sh`로 빌드합니다. (`tmux`는 Step 1의 `Brewfile`로 설치되며, 상세 배경 및 등록 방법은 [`preferences/home/.local/src/host-sh/README.md`](home/.local/src/host-sh/README.md)를 참고하세요.)
 
 ```bash
 # Go dev tools

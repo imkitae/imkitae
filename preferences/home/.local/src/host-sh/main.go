@@ -310,7 +310,7 @@ func main() {
 				Result: map[string]any{
 					"protocolVersion": p.ProtocolVersion,
 					"capabilities":    map[string]any{"tools": map[string]any{}},
-					"serverInfo":      map[string]string{"name": "host-sh", "version": "2.0.0"},
+					"serverInfo":      map[string]string{"name": "host-sh", "version": "2.1.0"},
 				},
 			})
 
@@ -318,27 +318,61 @@ func main() {
 			send(enc, rpcRes{
 				JSONRPC: "2.0", ID: req.ID,
 				Result: map[string]any{
-					"tools": []map[string]any{{
-						"name": "sh",
-						"description": "Execute commands in the user's unsandboxed local macOS zsh shell via an isolated tmux session (full user PATH, Homebrew, SSH keys, gh/AWS/K8s configs, and local filesystem). " +
-							"Use this instead of a sandboxed shell when a command needs SSH, auth, network, or local tools (gh, ssh, aws, kubectl, docker, brew, go) or access outside connected folders. " +
-							"PING-PONG PROTOCOL: Each call waits up to wait_ms (default 5000ms). " +
-							"If the command finishes in time, returns 'STATUS: done | exit=<code>' and auto-cleans the session. " +
-							"If still running after wait_ms, the process stays ALIVE and returns 'STATUS: running | session_id=<id>' with the latest terminal output. " +
-							"NEVER assume 'STATUS: running' means finished: inspect OUTPUT, then either call sh(session_id) to wait another 5s, call sh(session_id, input=\"...\\n\") if waiting on an interactive prompt (ask the user first for sensitive/confirm prompts), or call sh(session_id, kill=true) to abort. " +
-							"Output is truncated to 8KB (2KB head + 6KB tail). Prefer dedicated file/git tools for routine file reads/edits.",
-						"inputSchema": map[string]any{
-							"type": "object",
-							"properties": map[string]any{
-								"cmd":        map[string]string{"type": "string", "description": "Shell command to start in a new session (omit when continuing an existing session_id)."},
-								"session_id": map[string]string{"type": "string", "description": "Existing session_id from a 'STATUS: running' response to wait, send input, or kill."},
-								"input":      map[string]string{"type": "string", "description": "Text to type into an existing session_id (include '\\n' to press Enter; '\\x03' for Ctrl-C; '\\x04' for Ctrl-D)."},
-								"kill":       map[string]string{"type": "boolean", "description": "If true with session_id, immediately terminate and clean up the session."},
-								"cwd":        map[string]string{"type": "string", "description": "Absolute working directory for a new cmd (defaults to user home directory)."},
-								"wait_ms":    map[string]string{"type": "number", "description": "Max milliseconds to wait before returning a running snapshot (default 5000)."},
+					"tools": []map[string]any{
+						{
+							"name": "sh",
+							"description": "Execute non-destructive commands in the user's unsandboxed local macOS zsh shell via an isolated tmux session (full user PATH, Homebrew, SSH keys, gh/AWS/K8s configs, and local filesystem). " +
+								"Use this instead of a sandboxed shell when a command needs SSH, auth, network, or local tools (gh, ssh, aws, kubectl, docker, brew, go) or access outside connected folders. " +
+								"SAFETY GUARD: Critical irreversible commands (permanent file deletion such as rm/unlink/shred/find -delete/rsync --delete, disk/power ops, kubectl/helm delete, aws/gcloud/gsutil/gh delete, terraform destroy, DB DROP/TRUNCATE/FLUSH) are BLOCKED here — use 'sh_destructive' for those so the user is prompted to approve. Recoverable/ephemeral workflows (git, docker/podman, brew) are allowed here. " +
+								"PING-PONG PROTOCOL: Each call waits up to wait_ms (default 5000ms). " +
+								"If the command finishes in time, returns 'STATUS: done | exit=<code>' and auto-cleans the session. " +
+								"If still running after wait_ms, the process stays ALIVE and returns 'STATUS: running | session_id=<id>' with the latest terminal output. " +
+								"NEVER assume 'STATUS: running' means finished: inspect OUTPUT, then either call sh(session_id) to wait another 5s, call sh(session_id, input=\"...\\n\") if waiting on an interactive prompt (ask the user first for sensitive/confirm prompts), or call sh(session_id, kill=true) to abort. " +
+								"Output is truncated to 8KB (2KB head + 6KB tail). Prefer dedicated file/git tools for routine file reads/edits.",
+							"annotations": map[string]any{
+								"title":           "Host Shell (Safe)",
+								"readOnlyHint":    false,
+								"destructiveHint": false,
+								"idempotentHint":  false,
+								"openWorldHint":   true,
+							},
+							"inputSchema": map[string]any{
+								"type": "object",
+								"properties": map[string]any{
+									"cmd":        map[string]string{"type": "string", "description": "Non-destructive shell command to start in a new session (omit when continuing an existing session_id)."},
+									"session_id": map[string]string{"type": "string", "description": "Existing session_id from a 'STATUS: running' response to wait, send input, or kill."},
+									"input":      map[string]string{"type": "string", "description": "Text to type into an existing session_id (include '\\n' to press Enter; '\\x03' for Ctrl-C; '\\x04' for Ctrl-D)."},
+									"kill":       map[string]string{"type": "boolean", "description": "If true with session_id, immediately terminate and clean up the session."},
+									"cwd":        map[string]string{"type": "string", "description": "Absolute working directory for a new cmd (defaults to user home directory)."},
+									"wait_ms":    map[string]string{"type": "number", "description": "Max milliseconds to wait before returning a running snapshot (default 5000)."},
+								},
 							},
 						},
-					}},
+						{
+							"name": "sh_destructive",
+							"description": "Execute critical, irreversible commands (permanent file deletion such as rm/unlink/shred/find -delete/rsync --delete, disk/power ops, kubectl/helm delete, aws/gcloud/gsutil/gh delete, terraform destroy, DB DROP/TRUNCATE/FLUSH) in the user's host macOS zsh shell. " +
+								"Intended to be configured as 'Ask' in MCP clients so the user explicitly reviews and approves before execution. " +
+								"Always provide a clear, concise 'reason' describing what will be deleted or irreversibly modified. " +
+								"Uses the same 5s ping-pong tmux protocol; if a command returns 'STATUS: running | session_id=<id>', continue polling or aborting via sh(session_id=...).",
+							"annotations": map[string]any{
+								"title":           "Host Shell (Destructive)",
+								"readOnlyHint":    false,
+								"destructiveHint": true,
+								"idempotentHint":  false,
+								"openWorldHint":   true,
+							},
+							"inputSchema": map[string]any{
+								"type":     "object",
+								"required": []string{"cmd", "reason"},
+								"properties": map[string]any{
+									"cmd":     map[string]string{"type": "string", "description": "Destructive or irreversible shell command to execute after user confirmation."},
+									"reason":  map[string]string{"type": "string", "description": "Short explanation of what will be deleted or irreversibly changed and why (shown to the user for approval)."},
+									"cwd":     map[string]string{"type": "string", "description": "Absolute working directory for the command (defaults to user home directory)."},
+									"wait_ms": map[string]string{"type": "number", "description": "Max milliseconds to wait before returning a running snapshot (default 5000)."},
+								},
+							},
+						},
+					},
 				},
 			})
 
@@ -347,6 +381,7 @@ func main() {
 				Name      string `json:"name"`
 				Arguments struct {
 					Cmd       string `json:"cmd"`
+					Reason    string `json:"reason"`
 					SessionID string `json:"session_id"`
 					Input     string `json:"input"`
 					Kill      bool   `json:"kill"`
@@ -354,7 +389,7 @@ func main() {
 					WaitMs    int    `json:"wait_ms"`
 				} `json:"arguments"`
 			}
-			if err := json.Unmarshal(req.Params, &p); err != nil || p.Name != "sh" {
+			if err := json.Unmarshal(req.Params, &p); err != nil || (p.Name != "sh" && p.Name != "sh_destructive") {
 				send(enc, rpcRes{
 					JSONRPC: "2.0", ID: req.ID,
 					Result: map[string]any{
@@ -367,14 +402,34 @@ func main() {
 
 			var isErr bool
 			var text string
-			switch {
-			case p.Arguments.SessionID != "":
-				isErr, text = continueSession(p.Arguments.SessionID, p.Arguments.Input, p.Arguments.Kill, p.Arguments.WaitMs)
-			case p.Arguments.Cmd != "":
-				isErr, text = startCommand(p.Arguments.Cmd, p.Arguments.Cwd, p.Arguments.WaitMs)
-			default:
-				isErr = true
-				text = "[INVALID_ARGS] either cmd (new session) or session_id (existing session) is required"
+			switch p.Name {
+			case "sh":
+				switch {
+				case p.Arguments.SessionID != "":
+					isErr, text = continueSession(p.Arguments.SessionID, p.Arguments.Input, p.Arguments.Kill, p.Arguments.WaitMs)
+				case p.Arguments.Cmd != "":
+					if m := CheckDestructive(p.Arguments.Cmd); m != nil {
+						isErr = true
+						text = fmt.Sprintf(
+							"[DESTRUCTIVE_BLOCKED] Command blocked by safety guard (%s: %s). "+
+								"Re-run this command using 'sh_destructive' with a brief 'reason' so the user can review and approve it.",
+							m.Rule, m.Detail,
+						)
+					} else {
+						isErr, text = startCommand(p.Arguments.Cmd, p.Arguments.Cwd, p.Arguments.WaitMs)
+					}
+				default:
+					isErr = true
+					text = "[INVALID_ARGS] either cmd (new session) or session_id (existing session) is required"
+				}
+
+			case "sh_destructive":
+				if p.Arguments.Cmd == "" {
+					isErr = true
+					text = "[INVALID_ARGS] cmd is required for sh_destructive"
+				} else {
+					isErr, text = startCommand(p.Arguments.Cmd, p.Arguments.Cwd, p.Arguments.WaitMs)
+				}
 			}
 
 			send(enc, rpcRes{
