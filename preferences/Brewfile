@@ -1,0 +1,41 @@
+# Homebrew Brewfile (Apple Silicon macOS)
+# Run: brew bundle --file=preferences/Brewfile
+
+# Core CLI
+brew "git"
+brew "gh"
+brew "jq"
+brew "tree"
+brew "eza"
+
+# Languages & Runtimes
+brew "go"
+brew "golangci-lint"
+brew "nvm"
+brew "python"
+
+# Cloud & Infra
+brew "awscli"
+brew "terraform"
+brew "mysql-client"
+
+# Fonts
+cask "font-fira-code"
+
+# Dev Tools & Terminals
+cask "iterm2"
+cask "visual-studio-code"
+cask "cursor"
+cask "docker"
+cask "jetbrains-toolbox"
+cask "postman"
+cask "sequel-ace"
+cask "switchhosts"
+
+# Productivity & macOS Utilities
+cask "google-chrome"
+cask "slack"
+cask "hammerspoon"
+cask "rectangle"
+cask "maccy"
+cask "amphetamine"
