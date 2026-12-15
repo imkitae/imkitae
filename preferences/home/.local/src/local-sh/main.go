@@ -4,18 +4,26 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
+	tmuxSocket     = "local-sh"
 	maxOut         = 8000 // 토큰 절약용 출력 상한(바이트)
-	defaultTimeout = 30000
+	headKeep       = 2000 // 앞부분 유지 바이트
+	tailKeep       = 6000 // 뒷부분(에러/프롬프트) 우선 유지 바이트
+	defaultWaitMs  = 5000 // 5초 기본 핑퐁 간격
+	maxCaptureRows = 500
 )
 
 type rpcReq struct {
@@ -39,65 +47,237 @@ type rpcErr struct {
 
 func send(enc *json.Encoder, res rpcRes) { _ = enc.Encode(res) }
 
+// trunc keeps head (2KB) + tail (6KB) so final errors and interactive prompts are never lost.
 func trunc(s string) string {
 	if len(s) <= maxOut {
 		return s
 	}
-	return s[:maxOut] + fmt.Sprintf("\n...[truncated %d bytes]", len(s)-maxOut)
+	omitted := len(s) - headKeep - tailKeep
+	return s[:headKeep] + fmt.Sprintf("\n...[truncated %d bytes]...\n", omitted) + s[len(s)-tailKeep:]
 }
 
-func runShell(cmdStr, cwd string, timeoutMs int) (bool, string) {
-	if timeoutMs <= 0 {
-		timeoutMs = defaultTimeout
+func newSessionID() string {
+	b := make([]byte, 3)
+	_, _ = rand.Read(b)
+	return "s_" + hex.EncodeToString(b)
+}
+
+func sessionPaths(id string) (cmdFile, wrapFile, exitFile, chanName string) {
+	tmp := os.TempDir()
+	cmdFile = filepath.Join(tmp, "local-sh-"+id+".cmd.zsh")
+	wrapFile = filepath.Join(tmp, "local-sh-"+id+".wrap.zsh")
+	exitFile = filepath.Join(tmp, "local-sh-"+id+".exit")
+	chanName = "done_" + id
+	return
+}
+
+func cleanupSession(id string) {
+	_ = exec.Command("tmux", "-L", tmuxSocket, "kill-session", "-t", id).Run()
+	cmdFile, wrapFile, exitFile, _ := sessionPaths(id)
+	_ = os.Remove(cmdFile)
+	_ = os.Remove(wrapFile)
+	_ = os.Remove(exitFile)
+}
+
+func sessionExists(id string) bool {
+	return exec.Command("tmux", "-L", tmuxSocket, "has-session", "-t", id).Run() == nil
+}
+
+func capturePane(id string) string {
+	out, err := exec.Command(
+		"tmux", "-L", tmuxSocket, "capture-pane",
+		"-t", id, "-p", "-J", "-S", fmt.Sprintf("-%d", maxCaptureRows),
+	).Output()
+	if err != nil {
+		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	return strings.TrimSpace(string(out))
+}
+
+func readExitCode(exitFile string) (int, bool) {
+	b, err := os.ReadFile(exitFile)
+	if err != nil {
+		return 0, false
+	}
+	rc, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		return 1, true
+	}
+	return rc, true
+}
+
+func waitForDone(id string, waitMs int) bool {
+	if waitMs <= 0 {
+		waitMs = defaultWaitMs
+	}
+	_, _, exitFile, chanName := sessionPaths(id)
+	if _, ok := readExitCode(exitFile); ok {
+		return true
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(waitMs)*time.Millisecond)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "/bin/zsh", "-lc", cmdStr)
-	if cwd != "" {
-		cmd.Dir = cwd
-	} else if home, err := os.UserHomeDir(); err == nil {
-		cmd.Dir = home
-	}
-	cmd.Env = append(os.Environ(),
-		"GIT_TERMINAL_PROMPT=0",
-		"SSH_ASKPASS_REQUIRE=never",
-	)
-
-	var outBuf, errBuf bytes.Buffer
-	cmd.Stdout = &outBuf
-	cmd.Stderr = &errBuf
-
+	cmd := exec.CommandContext(ctx, "tmux", "-L", tmuxSocket, "wait-for", chanName)
 	err := cmd.Run()
-	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
-	exitCode := 0
-	isErr := false
+	if err == nil {
+		return true
+	}
+	if _, ok := readExitCode(exitFile); ok {
+		return true
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return false
+	}
+	// If tmux server/session disappeared unexpectedly, treat as done.
+	return !sessionExists(id)
+}
 
-	if err != nil {
-		isErr = true
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			exitCode = exitErr.ExitCode()
-		} else if !timedOut {
-			return true, fmt.Sprintf("[EXEC_ERROR] %v", err)
-		} else {
-			exitCode = -1
+func sendInput(id, input string) error {
+	if input == "\x03" {
+		return exec.Command("tmux", "-L", tmuxSocket, "send-keys", "-t", id, "C-c").Run()
+	}
+	if input == "\x04" {
+		return exec.Command("tmux", "-L", tmuxSocket, "send-keys", "-t", id, "C-d").Run()
+	}
+
+	parts := strings.Split(input, "\n")
+	for i, part := range parts {
+		if part != "" {
+			if err := exec.Command("tmux", "-L", tmuxSocket, "send-keys", "-t", id, "-l", "--", part).Run(); err != nil {
+				return err
+			}
+		}
+		if i < len(parts)-1 {
+			if err := exec.Command("tmux", "-L", tmuxSocket, "send-keys", "-t", id, "Enter").Run(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func formatRunning(id, output string) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "STATUS: running (NOT FINISHED — process is still alive in tmux) | session_id=%s\n", id)
+	sb.WriteString("NEXT: Do NOT treat this command as finished. Inspect OUTPUT below, then choose one:\n")
+	fmt.Fprintf(&sb, "  - Wait another 5s (or pass wait_ms): sh(session_id=%q)\n", id)
+	fmt.Fprintf(&sb, "  - Send interactive input:            sh(session_id=%q, input=\"<reply>\\n\")  (use \"\\x03\" for Ctrl-C)\n", id)
+	fmt.Fprintf(&sb, "  - Terminate session:                 sh(session_id=%q, kill=true)\n", id)
+	fmt.Fprintf(&sb, "  - User manual attach (passwords/MFA): tmux -L %s attach -t %s", tmuxSocket, id)
+	if output != "" {
+		sb.WriteString("\nOUTPUT:\n")
+		sb.WriteString(trunc(output))
+	}
+	return sb.String()
+}
+
+func formatDone(exitCode int, output string) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "STATUS: done | exit=%d", exitCode)
+	if output != "" {
+		sb.WriteString("\nOUTPUT:\n")
+		sb.WriteString(trunc(output))
+	}
+	return sb.String()
+}
+
+func startCommand(cmdStr, cwd string, waitMs int) (bool, string) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		return true, "[TMUX_NOT_FOUND] tmux is required (install via: brew install tmux)"
+	}
+
+	if cwd == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			cwd = home
 		}
 	}
 
-	header := fmt.Sprintf("exit=%d", exitCode)
-	if timedOut {
-		header += " (TIMEOUT)"
+	id := newSessionID()
+	cmdFile, wrapFile, exitFile, chanName := sessionPaths(id)
+
+	if err := os.WriteFile(cmdFile, []byte(cmdStr+"\n"), 0600); err != nil {
+		return true, fmt.Sprintf("[EXEC_ERROR] write cmd file: %v", err)
 	}
 
-	parts := []string{header}
-	if s := strings.TrimSpace(outBuf.String()); s != "" {
-		parts = append(parts, "STDOUT:\n"+trunc(s))
+	// Run with minimal fast PATH (avoid slow interactive oh-my-zsh/p10k/nvm.sh startup),
+	// add default nvm node bin and ~/.zshrc.local if present, signal wait-for on completion,
+	// then hold pane via ack channel until capture-pane completes.
+	wrapScript := fmt.Sprintf(`#!/bin/zsh
+export PATH="$HOME/bin:$HOME/.local/bin:$HOME/go/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+if [ -d "$HOME/.nvm/versions/node" ]; then
+  _nvm_def=$(cat "$HOME/.nvm/alias/default" 2>/dev/null || true)
+  _nvm_bin=$(ls -d "$HOME/.nvm/versions/node/v${_nvm_def#v}"*/bin "$HOME/.nvm/versions/node/"*/bin 2>/dev/null | tail -n 1)
+  [ -n "$_nvm_bin" ] && export PATH="$_nvm_bin:$PATH"
+fi
+[ -f "$HOME/.zshrc.local" ] && source "$HOME/.zshrc.local"
+export GIT_TERMINAL_PROMPT=0
+export SSH_ASKPASS_REQUIRE=never
+/bin/zsh %q
+rc=$?
+printf '%%d' "$rc" > %q
+tmux -L %q wait-for -S %q 2>/dev/null || true
+tmux -L %q wait-for %q 2>/dev/null || true
+`, cmdFile, exitFile, tmuxSocket, chanName, tmuxSocket, "ack_"+id)
+
+	if err := os.WriteFile(wrapFile, []byte(wrapScript), 0700); err != nil {
+		_ = os.Remove(cmdFile)
+		return true, fmt.Sprintf("[EXEC_ERROR] write wrapper: %v", err)
 	}
-	if s := strings.TrimSpace(errBuf.String()); s != "" {
-		parts = append(parts, "STDERR:\n"+trunc(s))
+
+	out, err := exec.Command(
+		"tmux", "-L", tmuxSocket, "-f", "/dev/null",
+		"new-session", "-d", "-s", id, "-c", cwd,
+		"/bin/zsh", wrapFile,
+	).CombinedOutput()
+	if err != nil {
+		cleanupSession(id)
+		return true, fmt.Sprintf("[EXEC_ERROR] tmux new-session failed: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
-	return isErr, strings.Join(parts, "\n")
+
+	return awaitOrDetach(id, waitMs)
+}
+
+func continueSession(id, input string, kill bool, waitMs int) (bool, string) {
+	if !sessionExists(id) {
+		cleanupSession(id)
+		return true, fmt.Sprintf("[SESSION_NOT_FOUND] session_id=%s does not exist (already finished or killed)", id)
+	}
+
+	if kill {
+		out := capturePane(id)
+		cleanupSession(id)
+		res := fmt.Sprintf("STATUS: killed | session_id=%s", id)
+		if out != "" {
+			res += "\nOUTPUT:\n" + trunc(out)
+		}
+		return false, res
+	}
+
+	if input != "" {
+		if err := sendInput(id, input); err != nil {
+			return true, fmt.Sprintf("[SEND_ERROR] failed to send input to %s: %v", id, err)
+		}
+	}
+
+	return awaitOrDetach(id, waitMs)
+}
+
+func awaitOrDetach(id string, waitMs int) (bool, string) {
+	_, _, exitFile, _ := sessionPaths(id)
+	done := waitForDone(id, waitMs)
+	output := capturePane(id)
+
+	if !done {
+		return false, formatRunning(id, output)
+	}
+
+	rc, ok := readExitCode(exitFile)
+	if !ok {
+		rc = 0
+	}
+	cleanupSession(id)
+	return rc != 0, formatDone(rc, output)
 }
 
 func main() {
@@ -129,7 +309,7 @@ func main() {
 				Result: map[string]any{
 					"protocolVersion": p.ProtocolVersion,
 					"capabilities":    map[string]any{"tools": map[string]any{}},
-					"serverInfo":      map[string]string{"name": "local-sh", "version": "1.0.0"},
+					"serverInfo":      map[string]string{"name": "local-sh", "version": "2.0.0"},
 				},
 			})
 
@@ -138,16 +318,24 @@ func main() {
 				JSONRPC: "2.0", ID: req.ID,
 				Result: map[string]any{
 					"tools": []map[string]any{{
-						"name":        "sh",
-						"description": "Run local zsh command with user PATH and SSH.",
+						"name": "sh",
+						"description": "Execute commands in the user's unsandboxed local macOS zsh shell via an isolated tmux session (full user PATH, Homebrew, SSH keys, gh/AWS/K8s configs, and local filesystem). " +
+							"Use this instead of a sandboxed shell when a command needs SSH, auth, network, or local tools (gh, ssh, aws, kubectl, docker, brew, go) or access outside connected folders. " +
+							"PING-PONG PROTOCOL: Each call waits up to wait_ms (default 5000ms). " +
+							"If the command finishes in time, returns 'STATUS: done | exit=<code>' and auto-cleans the session. " +
+							"If still running after wait_ms, the process stays ALIVE and returns 'STATUS: running | session_id=<id>' with the latest terminal output. " +
+							"NEVER assume 'STATUS: running' means finished: inspect OUTPUT, then either call sh(session_id) to wait another 5s, call sh(session_id, input=\"...\\n\") if waiting on an interactive prompt (ask the user first for sensitive/confirm prompts), or call sh(session_id, kill=true) to abort. " +
+							"Output is truncated to 8KB (2KB head + 6KB tail). Prefer dedicated file/git tools for routine file reads/edits.",
 						"inputSchema": map[string]any{
 							"type": "object",
 							"properties": map[string]any{
-								"cmd":        map[string]string{"type": "string", "description": "Shell command"},
-								"cwd":        map[string]string{"type": "string", "description": "Working dir (optional)"},
-								"timeout_ms": map[string]string{"type": "number", "description": "Timeout ms (default 30000)"},
+								"cmd":        map[string]string{"type": "string", "description": "Shell command to start in a new session (omit when continuing an existing session_id)."},
+								"session_id": map[string]string{"type": "string", "description": "Existing session_id from a 'STATUS: running' response to wait, send input, or kill."},
+								"input":      map[string]string{"type": "string", "description": "Text to type into an existing session_id (include '\\n' to press Enter; '\\x03' for Ctrl-C; '\\x04' for Ctrl-D)."},
+								"kill":       map[string]string{"type": "boolean", "description": "If true with session_id, immediately terminate and clean up the session."},
+								"cwd":        map[string]string{"type": "string", "description": "Absolute working directory for a new cmd (defaults to user home directory)."},
+								"wait_ms":    map[string]string{"type": "number", "description": "Max milliseconds to wait before returning a running snapshot (default 5000)."},
 							},
-							"required": []string{"cmd"},
 						},
 					}},
 				},
@@ -158,21 +346,36 @@ func main() {
 				Name      string `json:"name"`
 				Arguments struct {
 					Cmd       string `json:"cmd"`
+					SessionID string `json:"session_id"`
+					Input     string `json:"input"`
+					Kill      bool   `json:"kill"`
 					Cwd       string `json:"cwd"`
-					TimeoutMs int    `json:"timeout_ms"`
+					WaitMs    int    `json:"wait_ms"`
 				} `json:"arguments"`
 			}
-			if err := json.Unmarshal(req.Params, &p); err != nil || p.Name != "sh" || p.Arguments.Cmd == "" {
+			if err := json.Unmarshal(req.Params, &p); err != nil || p.Name != "sh" {
 				send(enc, rpcRes{
 					JSONRPC: "2.0", ID: req.ID,
 					Result: map[string]any{
 						"isError": true,
-						"content": []map[string]string{{"type": "text", "text": "[INVALID_ARGS] cmd is required"}},
+						"content": []map[string]string{{"type": "text", "text": "[INVALID_ARGS] invalid tool call"}},
 					},
 				})
 				continue
 			}
-			isErr, text := runShell(p.Arguments.Cmd, p.Arguments.Cwd, p.Arguments.TimeoutMs)
+
+			var isErr bool
+			var text string
+			switch {
+			case p.Arguments.SessionID != "":
+				isErr, text = continueSession(p.Arguments.SessionID, p.Arguments.Input, p.Arguments.Kill, p.Arguments.WaitMs)
+			case p.Arguments.Cmd != "":
+				isErr, text = startCommand(p.Arguments.Cmd, p.Arguments.Cwd, p.Arguments.WaitMs)
+			default:
+				isErr = true
+				text = "[INVALID_ARGS] either cmd (new session) or session_id (existing session) is required"
+			}
+
 			send(enc, rpcRes{
 				JSONRPC: "2.0", ID: req.ID,
 				Result: map[string]any{

@@ -23,3 +23,4 @@ When the user asks to set up the local machine from this repository (e.g., *"이
 ## Conventions
 - Target **Apple Silicon macOS** (`/opt/homebrew`) unless explicitly noted otherwise.
 - Keep configs portable, minimal, and idempotent.
+- Think critically about every proposal (including user suggestions): actively look for flaws and prefer simpler, faster, lower-resource solutions over extra dependencies or wrappers.
