@@ -21,7 +21,7 @@
 
 - [x] `preferences/Brewfile` 생성으로 CLI·GUI 앱 및 폰트 선언적 관리
 - [x] macOS `defaults` 설정 및 백업/복사/검증 단계를 `preferences/README.md`와 `AGENTS.md` 플레이북으로 통합
-- [x] Go 개발 환경 및 Gemini MCP(`local-sh`) 소스(`preferences/home/.local/src/local-sh/`)와 빌드 절차 추가
+- [x] Go 개발 환경 및 Gemini MCP(`host-sh`) 소스(`preferences/home/.local/src/host-sh/`)와 빌드 절차 추가
 - [ ] `preferences/Cursor/.cursor/rules/` 정비 (빈 `service.mdc` 정리, 재사용 가능한 규칙 구조화)
 
 ## 4. GitHub 프로필 `README.md` 개선

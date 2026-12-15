@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	tmuxSocket     = "local-sh"
+	tmuxSocket     = "host-sh"
 	maxOut         = 8000 // 토큰 절약용 출력 상한(바이트)
 	headKeep       = 2000 // 앞부분 유지 바이트
 	tailKeep       = 6000 // 뒷부분(에러/프롬프트) 우선 유지 바이트
@@ -64,9 +64,9 @@ func newSessionID() string {
 
 func sessionPaths(id string) (cmdFile, wrapFile, exitFile, chanName string) {
 	tmp := os.TempDir()
-	cmdFile = filepath.Join(tmp, "local-sh-"+id+".cmd.zsh")
-	wrapFile = filepath.Join(tmp, "local-sh-"+id+".wrap.zsh")
-	exitFile = filepath.Join(tmp, "local-sh-"+id+".exit")
+	cmdFile = filepath.Join(tmp, "host-sh-"+id+".cmd.zsh")
+	wrapFile = filepath.Join(tmp, "host-sh-"+id+".wrap.zsh")
+	exitFile = filepath.Join(tmp, "host-sh-"+id+".exit")
 	chanName = "done_" + id
 	return
 }
@@ -310,7 +310,7 @@ func main() {
 				Result: map[string]any{
 					"protocolVersion": p.ProtocolVersion,
 					"capabilities":    map[string]any{"tools": map[string]any{}},
-					"serverInfo":      map[string]string{"name": "local-sh", "version": "2.0.0"},
+					"serverInfo":      map[string]string{"name": "host-sh", "version": "2.0.0"},
 				},
 			})
 

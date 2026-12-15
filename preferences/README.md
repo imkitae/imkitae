@@ -99,19 +99,19 @@ backup_and_copy "preferences/VSCode/settings.json" "$HOME/Library/Application Su
 
 ---
 
-## Step 4. Go Dev Environment & Gemini MCP (`local-sh`)
+## Step 4. Go Dev Environment & Gemini MCP (`host-sh`)
 
-Go 개발 도구 설치 및 Gemini 샌드박스 외부에서 로컬 `zsh` 명령을 실행하기 위한 stdio MCP 서버(`local-sh` v2.0, `tmux -L local-sh` 기반 5초 핑퐁 프로토콜)를 `~/.local/bin/local-sh`로 빌드합니다. (`tmux`는 Step 1의 `Brewfile`로 설치됩니다.)
+Go 개발 도구 설치 및 Gemini 샌드박스 외부에서 호스트 `zsh` 명령을 실행하기 위한 stdio MCP 서버(`host-sh` v2.0, `tmux -L host-sh` 기반 5초 핑퐁 프로토콜)를 `~/.local/bin/host-sh`로 빌드합니다. (`tmux`는 Step 1의 `Brewfile`로 설치되며, 상세 배경 및 등록 방법은 [`preferences/home/.local/src/host-sh/README.md`](home/.local/src/host-sh/README.md)를 참고하세요.)
 
 ```bash
 # Go dev tools
 go install golang.org/x/tools/gopls@latest
 go install github.com/go-delve/delve/cmd/dlv@latest
 
-# Build & install local-sh MCP server
-mkdir -p "$HOME/.local/bin" "$HOME/.local/src/local-sh"
-cp -R preferences/home/.local/src/local-sh/* "$HOME/.local/src/local-sh/"
-(cd "$HOME/.local/src/local-sh" && go build -o "$HOME/.local/bin/local-sh" .)
+# Build & install host-sh MCP server
+mkdir -p "$HOME/.local/bin" "$HOME/.local/src/host-sh"
+cp -R preferences/home/.local/src/host-sh/* "$HOME/.local/src/host-sh/"
+(cd "$HOME/.local/src/host-sh" && go build -o "$HOME/.local/bin/host-sh" .)
 ```
 
 ---
@@ -169,12 +169,12 @@ killall Dock Finder
    - **Privacy & Security > Accessibility**: Hammerspoon, Rectangle, Maccy 권한 허용
    - **Calendar > Accounts**: Google Calendar 동기화 활성화
 4. **앱 로그인 & 세부 설정**: Chrome, Slack, JetBrains Toolbox(`Keep only the latest version: on`), Cursor/VSCode, Docker Desktop.
-5. **Gemini / MCP 클라이언트에 `local-sh` 등록**
+5. **Gemini / MCP 클라이언트에 `host-sh` 등록** (상세 안내: [`home/.local/src/host-sh/README.md`](home/.local/src/host-sh/README.md))
    ```json
    {
      "mcpServers": {
-       "local-sh": {
-         "command": "/Users/<username>/.local/bin/local-sh"
+       "host-sh": {
+         "command": "/Users/<username>/.local/bin/host-sh"
        }
      }
    }
@@ -193,9 +193,9 @@ go version
 node -v
 eza --version
 ls -la "$HOME/.zshrc" "$HOME/.vimrc" "$HOME/.gitignore_global" "$HOME/.terraformrc" "$HOME/.hammerspoon"
-ls -la "$HOME/.local/bin/local-sh"
+ls -la "$HOME/.local/bin/host-sh"
 
-# local-sh MCP initialize smoke test
+# host-sh MCP initialize smoke test
 printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}\n' \
-  | "$HOME/.local/bin/local-sh"
+  | "$HOME/.local/bin/host-sh"
 ```
